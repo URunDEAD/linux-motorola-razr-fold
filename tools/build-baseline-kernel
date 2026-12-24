@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Milestone 0b: fetch Google's kernel tree, pin it to the commit the phone runs, build it unmodified.
+# Host only; never contacts a phone. The build directory must not contain spaces.
+set -euo pipefail
+BUILD="${1:?usage: build-baseline-kernel <build directory>}"
+MANIFEST=https://android.googlesource.com/kernel/manifest
+BRANCH=common-android16-6.12-2025-09
+COMMIT=1d46253471ddbacbadc2509b59177d377aa9ff30
+[[ "$BUILD" != *" "* ]] || { echo "build path must not contain spaces" >&2; exit 1; }
+mkdir -p "$BUILD"; cd "$BUILD"
+[ -d .repo/manifests ] || repo init -q --depth=1 -u "$MANIFEST" -b "$BRANCH" </dev/null
+echo "[$(date +%T)] sync"
+repo sync -c -q -j8 --no-tags --fail-fast
+echo "[$(date +%T)] pin common to $COMMIT"
+git -C common fetch -q --depth=1 https://android.googlesource.com/kernel/common "$COMMIT"
+git -C common checkout -q --detach "$COMMIT"
+[ "$(git -C common rev-parse HEAD)" = "$COMMIT" ] && [ -z "$(git -C common status --porcelain)" ]
+repo manifest -r -o "$BUILD/baseline-manifest.xml"
+echo "[$(date +%T)] build"
+tools/bazel run //common:kernel_aarch64_dist -- --destdir="$BUILD/out-baseline"
+echo "[$(date +%T)] done"
+ls -l "$BUILD/out-baseline" | grep -E ' (Image|Module.symvers|vmlinux.symvers|boot.img|\.config)' || true
