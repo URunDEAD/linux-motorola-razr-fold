@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Guarded fastboot for the Motorola Razr Fold (blanc): reads, reboots and RAM boots only.
+# Nothing here can write to the phone's storage. Everything not listed is refused.
+set -euo pipefail
+FASTBOOT="${FASTBOOT:-fastboot}"
+die() { echo "pfastboot: REFUSED: $*" >&2; exit 2; }
+need_blanc() {
+  local p
+  p=$("$FASTBOOT" getvar product 2>&1 | sed -n 's/^product: //p' | tr -d '\r')
+  [ "$p" = blanc ] || die "connected product is '${p:-none}', expected blanc"
+}
+[ $# -ge 1 ] || die "no command"
+case "$1" in
+  devices) [ $# -eq 1 ] || die "extra arguments" ;;
+  getvar)  [ $# -eq 2 ] || die "getvar takes exactly one name" ;;
+  reboot)
+    [ $# -le 2 ] || die "extra arguments"
+    case "${2:-}" in ""|bootloader) ;; *) die "reboot target '$2'" ;; esac
+    need_blanc ;;
+  boot)
+    { [ $# -eq 2 ] && [ -f "$2" ]; } || die "usage: boot <image>"
+    need_blanc ;;
+  *) die "'$1' is not on the allowed list" ;;
+esac
+exec "$FASTBOOT" "$@"

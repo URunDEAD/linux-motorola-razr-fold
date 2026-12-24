@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Pre-commit check: refuse staged content that holds device identifiers or secrets.
+# Exact strings live in a private file outside this repository, one per line.
+set -euo pipefail
+top=$(git rev-parse --show-toplevel)
+LIST="${PRIVATE_STRINGS:-$top/../razr-fold-private/credentials/private-strings.txt}"
+[ -s "$LIST" ] || { echo "check-private: missing $LIST, refusing" >&2; exit 1; }
+if grep -qxE '[[:space:]]*' "$LIST"; then echo "check-private: blank line in list" >&2; exit 1; fi
+fail=0
+while IFS= read -r -d '' f; do
+  if git show ":$f" | grep -aiFf "$LIST" >/dev/null; then
+    echo "check-private: private string in $f" >&2; fail=1
+  fi
+  if git show ":$f" | grep -aE '(^|[^0-9])35[0-9]{13}([^0-9]|$)|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30,}' >/dev/null; then
+    echo "check-private: identifier or secret pattern in $f" >&2; fail=1
+  fi
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+exit $fail

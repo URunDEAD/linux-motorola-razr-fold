@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Tests pfastboot against a stub. The real fastboot is never called, so no phone is touched.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/stub" <<'EOF'
+#!/bin/sh
+if [ "$*" = "getvar product" ]; then echo "product: ${STUB_PRODUCT:-blanc}" >&2; exit 0; fi
+echo "STUB $*"
+EOF
+chmod +x "$tmp/stub"; : > "$tmp/x.img"
+export FASTBOOT="$tmp/stub"
+bad=0
+allow() { "$here/pfastboot" "$@" 2>/dev/null | grep -q '^STUB' || { echo "FAIL should allow: $*"; bad=1; }; }
+deny()  { if "$here/pfastboot" "$@" 2>/dev/null | grep -q '^STUB'; then echo "FAIL should refuse: $*"; bad=1; fi; }
+allow devices
+allow getvar current-slot
+allow reboot
+allow reboot bootloader
+allow boot "$tmp/x.img"
+deny
+deny erase userdata
+deny format userdata
+deny flash boot_a "$tmp/x.img"
+deny flashing lock
+deny oem lock
+deny set_active b
+deny -w
+deny -s x flash boot_a "$tmp/x.img"
+deny getvar all erase userdata
+deny reboot bootloader erase
+deny boot "$tmp/x.img" extra
+deny boot "$tmp/missing.img"
+export STUB_PRODUCT=other
+deny boot "$tmp/x.img"
+deny reboot
+[ $bad -eq 0 ] && echo "pfastboot: all checks passed"
+exit $bad
