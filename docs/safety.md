@@ -1,12 +1,12 @@
 # Safety rules
 
 1. Use `tools/pfastboot`, never raw `fastboot`. It allows reads, reboots and RAM boots, and refuses everything else.
-2. No storage writes until a stock package matching the installed build is on disk and its checksums are verified.
+2. No storage writes until a stock package matching the installed build, or a verified copy of every partition that gets written, is on disk.
 3. Never relock the bootloader while anything non-stock is installed.
 4. Never erase or write bootloader, radio, calibration or identity partitions.
 5. Never switch slots. After an update the other slot holds older boot firmware, which rollback protection may refuse to start.
    Being unable to start boot firmware is not recoverable with public tools.
-6. Prefer images booted from RAM, because a power cycle returns to the installed system. Whether this bootloader supports that is untested.
+6. Prefer images booted from RAM, because a power cycle returns to the installed system. This bootloader supports that.
 7. Keep the battery well charged before any test.
 
 `tools/test-pfastboot` checks the guard against a stub, without contacting a phone.
