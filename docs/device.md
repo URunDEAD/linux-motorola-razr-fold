@@ -1,5 +1,8 @@
 # Device facts
 
+> **2026-12-24:** the test unit updated itself to `W3WB36.36-123-2` (patch 2026-08-01, bootloader `260804`) and now runs from slot `b`.
+> The kernel commit is unchanged. Values below were read on `W3WB36.36-80-3` unless noted.
+
 Read from one retail unit with `fastboot getvar all` on 2026-12-24. Per-device identifiers are left out.
 
 | Item | Value |
