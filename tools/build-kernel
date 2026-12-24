@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the Ubuntu Touch kernel with the toolchain the stock kernel used. Host only.
-# usage: build-kernel <build dir> [initramfs.cpio]   (result in <build dir>/out-blanc[-diag])
+# usage: build-kernel <build dir> [initramfs.cpio]   (result: <build dir>/images/Image[-initramfs])
 set -euo pipefail
 BUILD="${1:?usage: build-kernel <build dir> [initramfs.cpio]}"; INITRAMFS="${2:-}"
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-SRC="$BUILD/linux-blanc"; P="$BUILD/kernel/prebuilts"; OUT="$BUILD/out-blanc${INITRAMFS:+-diag}"
+SRC="$BUILD/linux-blanc"; P="$BUILD/kernel/prebuilts"; OUT="$BUILD/out-blanc"
 [[ "$BUILD$INITRAMFS" != *" "* ]] || { echo "paths must not contain spaces" >&2; exit 1; }
 export PATH="$P/clang/host/linux-x86/clang-r536225/bin:$P/rust/linux-x86/1.82.0.p2/bin:$P/clang-tools/linux-x86/bin:$P/kernel-build-tools/linux-x86/bin:$PATH"
 export LIBCLANG_PATH="$P/clang/host/linux-x86/clang-r536225/lib"
@@ -28,4 +28,6 @@ done < <(cat "$SRC/arch/arm64/configs/halium.config" "$OUT/blanc.config" | grep 
 if grep -qE '^CONFIG_CGROUP_(DEVICE|PIDS)=y' "$OUT/.config"; then echo "forbidden cgroup option is on" >&2; missing=1; fi
 [ $missing -eq 0 ] || exit 1
 mk Image modules
-ls -l "$OUT/arch/arm64/boot/Image" "$OUT/Module.symvers"
+mkdir -p "$BUILD/images"
+cp "$OUT/arch/arm64/boot/Image" "$BUILD/images/Image${INITRAMFS:+-initramfs}"
+ls -l "$BUILD/images" "$OUT/Module.symvers"
