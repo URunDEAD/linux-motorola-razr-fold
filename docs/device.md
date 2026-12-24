@@ -52,3 +52,13 @@ source it hands raw frames to userspace, which returns finger and pen coordinate
 beside it: `com.motorola.hardware.display.touch-service` and `com.motorola.hardware.display.stylus-service`.
 They live in the vendor partition, so a Halium port that keeps the stock vendor may be able to run them unchanged. Untested.
 A route without the stock vendor would need a replacement, for which no public source has been found.
+
+| Device | Range X / Y | Maps to |
+|---|---|---|
+| `gdix_input_agent`, `goodix_stylus_input` | 0-35711 / 0-39743 | inner display 2232x2484, 16 units per pixel, same axis order |
+| `gdix_input_agent1`, `goodix_stylus_input1` | 0-17279 / 0-40319 | cover display 1080x2520, 16 units per pixel, same axis order |
+
+All four report resolution 0. libinput needs a resolution to accept a tablet device, so the pen needs a fix or a helper.
+
+UWB is present and working under Android (service ready, `/dev/spiuwb`), although no node was found in the published devicetree.
+NFC uses an ST controller (`st21nfc`).
