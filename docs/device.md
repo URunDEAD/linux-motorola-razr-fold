@@ -16,3 +16,31 @@ Read from one retail unit with `fastboot getvar all` on 2026-12-24. Per-device i
 | Cover panel | `csot_nt37707_667_1080x2520_dsc_cmd_v3` |
 | Slots | A/B; `a` active and successful; **`b` flagged unbootable** |
 | Max download / sparse size | 805306368 / 268435456 bytes |
+
+## Read from running Android (adb, unprivileged)
+
+| Item | Value |
+|---|---|
+| SoC as reported by the kernel | machine `ALOR`, soc_id 685; `ro.board.platform` is `canoe` |
+| Launch / vendor API | first API level 36, vendor API 202504 |
+| Security patch | 2026-05-01 (system and vendor) |
+| Verified boot | `orange` (unlocked) |
+| Updates | Virtual A/B with compression and userspace snapshots |
+| System partitions | erofs, read-only; `/data` and `/metadata` are f2fs |
+| Vendor HALs | declared almost entirely as AIDL (152 AIDL entries, 4 HIDL) |
+| Touch and pen | `goodix_brl_thp`, `synaptics_tcm2` loaded; `goodix_stylus_input` and `goodix_stylus_input1` |
+| Fingerprint | `goodix_fod_mmi` loaded |
+| Haptics | `qcom-hv-haptics` |
+| Accelerometer / gyroscope | TDK icm4x6xx (display half), ST lsm6dsv |
+| Compass / barometer / light | memsic mmc56x3x / Bosch bmp5 / sensortek stk3bfx and ams tcs3448 |
+| Fold | hinge angle sensor (Motorola), `MotFlip_LID` input device |
+| Camera HAL devices | 7 (ids 0-6), some may be logical |
+
+## Stock kernel options Ubuntu Touch is likely to need
+
+Off in the running kernel's `/proc/config.gz`: `SYSVIPC`, `POSIX_MQUEUE`, `PID_NS`, `USER_NS`, `CGROUP_PIDS`,
+`CGROUP_DEVICE`, `DEVTMPFS`, `FHANDLE`, `AUTOFS_FS`, `TMPFS_POSIX_ACL`, `VT`, `SQUASHFS`, `SECURITY_APPARMOR`.
+On: `NET_NS`, `UTS_NS`, `ANDROID_BINDERFS`, `OVERLAY_FS`, `VETH`, `BRIDGE`, `USB_CONFIGFS_NCM`, `MODVERSIONS`, `MODULE_SIG_PROTECT`.
+
+So the stock kernel is not expected to host Ubuntu Touch. A rebuilt kernel must turn the needed options on
+while still loading the vendor's prebuilt modules, which are checked against symbol versions.
