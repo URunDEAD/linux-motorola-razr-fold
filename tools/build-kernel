@@ -8,11 +8,15 @@ SRC="$BUILD/linux-blanc"; P="$BUILD/kernel/prebuilts"; OUT="$BUILD/out-blanc${IN
 [[ "$BUILD$INITRAMFS" != *" "* ]] || { echo "paths must not contain spaces" >&2; exit 1; }
 export PATH="$P/clang/host/linux-x86/clang-r536225/bin:$P/rust/linux-x86/1.82.0.p2/bin:$P/clang-tools/linux-x86/bin:$P/kernel-build-tools/linux-x86/bin:$PATH"
 export LIBCLANG_PATH="$P/clang/host/linux-x86/clang-r536225/lib"
+# Google computes symbol CRCs in stable mode; without this most stock modules would be refused.
+export KBUILD_GENDWARFKSYMS_STABLE=1
 export KBUILD_BUILD_USER=blanc KBUILD_BUILD_HOST=blanc KBUILD_BUILD_TIMESTAMP="$(git -C "$SRC" show -s --format=%cD HEAD)"
 mkdir -p "$OUT"
 cp "$HERE/kernel/blanc.config" "$OUT/blanc.config"
 if [ -n "$INITRAMFS" ]; then printf 'CONFIG_INITRAMFS_SOURCE="%s"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\n' "$INITRAMFS" >> "$OUT/blanc.config"; fi
-mk() { make -C "$SRC" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)" "$@"; }
+# glibc 2.43+ returns const from strchr() on const input, which the kernel's old host-side libbpf rejects.
+# Affects host tools only, not the kernel.
+mk() { make HOSTCFLAGS=-Wno-incompatible-pointer-types-discards-qualifiers -C "$SRC" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)" "$@"; }
 mk gki_defconfig >/dev/null
 (cd "$SRC" && ARCH=arm64 scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" arch/arm64/configs/halium.config "$OUT/blanc.config" >/dev/null)
 mk olddefconfig >/dev/null
