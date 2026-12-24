@@ -1,0 +1,9 @@
+[package]
+name = "kmicheck"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Checks prebuilt kernel modules against a kernel's Module.symvers"
+
+[dependencies]
+object = { version = "0.36", default-features = false, features = ["read", "std"] }
