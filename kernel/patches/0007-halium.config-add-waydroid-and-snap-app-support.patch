@@ -1,0 +1,31 @@
+From 4e27f4c0e819afde29427dc7cc3f1358238b37db Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Sat, 8 Jun 2024 01:40:46 +0300
+Subject: [PATCH 07/23] halium.config: add waydroid and snap app support
+
+---
+ arch/arm64/configs/halium.config | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/arch/arm64/configs/halium.config b/arch/arm64/configs/halium.config
+index e48a71c9b..414180d76 100644
+--- a/arch/arm64/configs/halium.config
++++ b/arch/arm64/configs/halium.config
+@@ -15,3 +15,17 @@ CONFIG_RFKILL=y
+ # Do not enforce kernel modules signature
+ # CONFIG_MODULE_SIG_FORCE is not set
+ # CONFIG_MODULE_SIG_PROTECT is not set
++
++# Waydroid
++CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder,anbox-binder,anbox-hwbinder,anbox-vndbinder"
++CONFIG_NETFILTER_XT_TARGET_CHECKSUM=y
++CONFIG_SQUASHFS=y
++CONFIG_SQUASHFS_FILE_DIRECT=y
++CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y
++# Snap
++CONFIG_SQUASHFS_LZ4=y
++CONFIG_SQUASHFS_LZO=y
++CONFIG_SQUASHFS_XZ=y
++CONFIG_SQUASHFS_ZSTD=y
++# FIXME: breaks GKI ABI somehow, needed by some snaps like btop & qtcreator
++#CONFIG_CGROUP_DEVICE=y

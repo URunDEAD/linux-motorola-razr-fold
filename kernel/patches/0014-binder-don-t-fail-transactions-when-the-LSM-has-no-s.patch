@@ -1,0 +1,57 @@
+From 9a44763aebf824de8ebe79d6a5d71f2e922172af Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Sun, 9 Aug 2026 21:22:06 +0300
+Subject: [PATCH 14/23] binder: don't fail transactions when the LSM has no
+ secctx
+
+The cred_getsecid hook is implemented by SELinux, which Android relies
+on by default. With AppArmor as the active LSM instead, the secid stays
+0, AppArmor cannot map it back to a label, and
+security_secid_to_secctx() returns -EINVAL.
+
+Binder treated that as fatal, so every transaction to a node with
+txn_security_ctx was rejected with BR_FAILED_REPLY. That breaks the
+Android HALs which use those nodes.
+
+Send the transaction without a security context instead.
+
+Co-authored-by: Steffen Deusch <steffen@deusch.me>
+(cherry picked from commit 18934325c2ccf2a180ab7ba45d380b0f4aa67240)
+---
+ drivers/android/binder.c | 16 +++++++++-------
+ 1 file changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index cf8304c52..0692b7157 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -3579,12 +3579,15 @@ static void binder_transaction(struct binder_proc *proc,
+ 		security_cred_getsecid(proc->cred, &secid);
+ 		ret = security_secid_to_secctx(secid, &secctx, &secctx_sz);
+ 		if (ret) {
+-			binder_txn_error("%d:%d failed to get security context\n",
+-				thread->pid, proc->pid);
+-			return_error = BR_FAILED_REPLY;
+-			return_error_param = ret;
+-			return_error_line = __LINE__;
+-			goto err_get_secctx_failed;
++			/*
++			 * cred_getsecid is implemented by SELinux, which
++			 * Android relies on by default. Without it the secid
++			 * stays 0 and the active LSM cannot resolve it. Send
++			 * the transaction without a security context instead
++			 * of failing it.
++			 */
++			secctx = NULL;
++			secctx_sz = 0;
+ 		}
+ 		added_size = ALIGN(secctx_sz, sizeof(u64));
+ 		extra_buffers_size += added_size;
+@@ -4085,7 +4088,6 @@ static void binder_transaction(struct binder_proc *proc,
+ err_bad_extra_size:
+ 	if (secctx)
+ 		security_release_secctx(secctx, secctx_sz);
+-err_get_secctx_failed:
+ 	kfree(tcomplete);
+ 	binder_stats_deleted(BINDER_STAT_TRANSACTION_COMPLETE);
+ err_alloc_tcomplete_failed:

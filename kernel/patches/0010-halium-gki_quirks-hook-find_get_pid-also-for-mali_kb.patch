@@ -1,0 +1,24 @@
+From 09aa9cec122d91e0e4e0b4036e3496b4b5f837a1 Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Sun, 23 Nov 2025 04:08:00 +0200
+Subject: [PATCH 10/23] (halium) gki_quirks: hook find_get_pid also for
+ mali_kbase_mt6789
+
+Fixes at least Waydroid on Zinwa Q25 etc with MediaTek Helio G99 :)
+---
+ kernel/module/gki_quirks.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/kernel/module/gki_quirks.c b/kernel/module/gki_quirks.c
+index cdbe02144..238a75753 100755
+--- a/kernel/module/gki_quirks.c
++++ b/kernel/module/gki_quirks.c
+@@ -25,6 +25,8 @@ static const struct gki_quirks_hook gki_quirks_list[] = {
+ 	 * with the global ids from task_struct of "current".
+ 	 */
+ 	{ "mali_kbase", "find_get_pid", find_get_pid_global_ns },
++	// Ditto for MT6789 SoC devices, needed for Waydroid
++	{ "mali_kbase_mt6789", "find_get_pid", find_get_pid_global_ns },
+ 
+ 	{ } /* terminating entry must be last */
+ };

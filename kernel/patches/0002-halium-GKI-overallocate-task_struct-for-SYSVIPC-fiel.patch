@@ -1,0 +1,228 @@
+From 532102dba6e18d07a15a30869b2a63b81f8f65f9 Mon Sep 17 00:00:00 2001
+From: TheKit <nekit1000@gmail.com>
+Date: Sat, 15 Oct 2022 11:20:36 +0000
+Subject: [PATCH 02/23] (halium) GKI: overallocate task_struct for SYSVIPC
+ fields
+
+Place SYSVIPC state (sysv_sem, sysv_shm) in the trailing area of the
+overallocated task_struct slab slot, past the end of struct task_struct.
+
+This isolates the fields from ANDROID_KABI_RESERVE slots where precompiled
+GKI vendor modules may overrun and corrupt them (observed on Oplus devices).
+
+This allows to enable CONFIG_SYSVIPC=y without breaking module ABI
+(v2 version of the earlier patch that used Android ABI padding).
+---
+ include/linux/sched.h | 33 +++++++++++++++++++++++++++++----
+ include/linux/shm.h   |  2 +-
+ ipc/sem.c             | 12 ++++++------
+ ipc/shm.c             |  6 +++---
+ kernel/fork.c         | 29 ++++++++++++++++++++++++++++-
+ kernel/kcmp.c         |  4 ++--
+ 6 files changed, 69 insertions(+), 17 deletions(-)
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 94213abde..9d1f801fb 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1191,10 +1191,15 @@ struct task_struct {
+ 
+ 	struct nameidata		*nameidata;
+ 
+-#ifdef CONFIG_SYSVIPC
+-	struct sysv_sem			sysvsem;
+-	struct sysv_shm			sysvshm;
+-#endif
++	/*
++	 * SYSVIPC state (sysv_sem / sysv_shm) is not a member of task_struct
++	 * in this build: precompiled GKI vendor modules occasionally overrun
++	 * the ANDROID_KABI_RESERVE slots, which would corrupt those fields if
++	 * they lived inside the struct. Instead, the task_struct slab slot is
++	 * overallocated and the SYSVIPC fields are placed past the end of the
++	 * struct. Access them via task_sysvsem() / task_sysvshm().
++	 */
++
+ #ifdef CONFIG_DETECT_HUNG_TASK
+ 	unsigned long			last_switch_count;
+ 	unsigned long			last_switch_time;
+@@ -1694,6 +1699,26 @@ struct task_struct {
+ 	 */
+ };
+ 
++#ifdef CONFIG_SYSVIPC
++/*
++ * SYSVIPC state lives in the trailing area of the task_struct slab slot,
++ * past sizeof(struct task_struct). The slab is overallocated in fork_init()
++ * so that vendor module overruns into ANDROID_KABI_RESERVE cannot reach it.
++ */
++extern size_t __task_sysvsem_offset;
++extern size_t __task_sysvshm_offset;
++
++static inline struct sysv_sem *task_sysvsem(struct task_struct *tsk)
++{
++	return (struct sysv_sem *)((char *)tsk + __task_sysvsem_offset);
++}
++
++static inline struct sysv_shm *task_sysvshm(struct task_struct *tsk)
++{
++	return (struct sysv_shm *)((char *)tsk + __task_sysvshm_offset);
++}
++#endif
++
+ #ifdef CONFIG_SCHED_PROXY_EXEC
+ DECLARE_STATIC_KEY_FALSE(__sched_proxy_exec);
+ static inline bool sched_proxy_exec(void)
+diff --git a/include/linux/shm.h b/include/linux/shm.h
+index 1d3d3ae95..888546f97 100644
+--- a/include/linux/shm.h
++++ b/include/linux/shm.h
+@@ -17,7 +17,7 @@ struct sysv_shm {
+ long do_shmat(int shmid, char __user *shmaddr, int shmflg, unsigned long *addr,
+ 	      unsigned long shmlba);
+ void exit_shm(struct task_struct *task);
+-#define shm_init_task(task) INIT_LIST_HEAD(&(task)->sysvshm.shm_clist)
++#define shm_init_task(task) INIT_LIST_HEAD(&task_sysvshm(task)->shm_clist)
+ #else
+ struct sysv_shm {
+ 	/* empty */
+diff --git a/ipc/sem.c b/ipc/sem.c
+index a39cdc7bf..e69643246 100644
+--- a/ipc/sem.c
++++ b/ipc/sem.c
+@@ -1851,7 +1851,7 @@ static inline int get_undo_list(struct sem_undo_list **undo_listp)
+ {
+ 	struct sem_undo_list *undo_list;
+ 
+-	undo_list = current->sysvsem.undo_list;
++	undo_list = task_sysvsem(current)->undo_list;
+ 	if (!undo_list) {
+ 		undo_list = kzalloc(sizeof(*undo_list), GFP_KERNEL_ACCOUNT);
+ 		if (undo_list == NULL)
+@@ -1860,7 +1860,7 @@ static inline int get_undo_list(struct sem_undo_list **undo_listp)
+ 		refcount_set(&undo_list->refcnt, 1);
+ 		INIT_LIST_HEAD(&undo_list->list_proc);
+ 
+-		current->sysvsem.undo_list = undo_list;
++		task_sysvsem(current)->undo_list = undo_list;
+ 	}
+ 	*undo_listp = undo_list;
+ 	return 0;
+@@ -2313,9 +2313,9 @@ int copy_semundo(unsigned long clone_flags, struct task_struct *tsk)
+ 		if (error)
+ 			return error;
+ 		refcount_inc(&undo_list->refcnt);
+-		tsk->sysvsem.undo_list = undo_list;
++		task_sysvsem(tsk)->undo_list = undo_list;
+ 	} else
+-		tsk->sysvsem.undo_list = NULL;
++		task_sysvsem(tsk)->undo_list = NULL;
+ 
+ 	return 0;
+ }
+@@ -2336,10 +2336,10 @@ void exit_sem(struct task_struct *tsk)
+ {
+ 	struct sem_undo_list *ulp;
+ 
+-	ulp = tsk->sysvsem.undo_list;
++	ulp = task_sysvsem(tsk)->undo_list;
+ 	if (!ulp)
+ 		return;
+-	tsk->sysvsem.undo_list = NULL;
++	task_sysvsem(tsk)->undo_list = NULL;
+ 
+ 	if (!refcount_dec_and_test(&ulp->refcnt))
+ 		return;
+diff --git a/ipc/shm.c b/ipc/shm.c
+index 492fcc699..0f245daf9 100644
+--- a/ipc/shm.c
++++ b/ipc/shm.c
+@@ -448,12 +448,12 @@ void exit_shm(struct task_struct *task)
+ 
+ 		task_lock(task);
+ 
+-		if (list_empty(&task->sysvshm.shm_clist)) {
++		if (list_empty(&task_sysvshm(task)->shm_clist)) {
+ 			task_unlock(task);
+ 			break;
+ 		}
+ 
+-		shp = list_first_entry(&task->sysvshm.shm_clist, struct shmid_kernel,
++		shp = list_first_entry(&task_sysvshm(task)->shm_clist, struct shmid_kernel,
+ 				shm_clist);
+ 
+ 		/*
+@@ -782,7 +782,7 @@ static int newseg(struct ipc_namespace *ns, struct ipc_params *params)
+ 	shp->ns = ns;
+ 
+ 	task_lock(current);
+-	list_add(&shp->shm_clist, &current->sysvshm.shm_clist);
++	list_add(&shp->shm_clist, &task_sysvshm(current)->shm_clist);
+ 	task_unlock(current);
+ 
+ 	/*
+diff --git a/kernel/fork.c b/kernel/fork.c
+index 3798764cb..ee7da00b6 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -1014,6 +1014,16 @@ static void __init set_max_threads(unsigned int max_threads_suggested)
+ int arch_task_struct_size __read_mostly;
+ #endif
+ 
++#ifdef CONFIG_SYSVIPC
++/*
++ * Offsets (within the overallocated task_struct slab slot) of the SYSVIPC
++ * fields that we deliberately keep outside struct task_struct. See the
++ * comment in include/linux/sched.h.
++ */
++size_t __task_sysvsem_offset __ro_after_init;
++size_t __task_sysvshm_offset __ro_after_init;
++#endif
++
+ static void __init task_struct_whitelist(unsigned long *offset, unsigned long *size)
+ {
+ 	/* Fetch thread_struct whitelist for the architecture. */
+@@ -1037,11 +1047,28 @@ void __init fork_init(void)
+ #endif
+ 	int align = max_t(int, L1_CACHE_BYTES, ARCH_MIN_TASKALIGN);
+ 	unsigned long useroffset, usersize;
++	size_t task_struct_size = arch_task_struct_size;
++
++#ifdef CONFIG_SYSVIPC
++	/*
++	 * Reserve room for sysv_sem / sysv_shm past the end of struct
++	 * task_struct. Precompiled GKI vendor modules sometimes overrun the
++	 * ANDROID_KABI_RESERVE slots; keeping the SYSVIPC state outside the
++	 * struct prevents such overruns from corrupting it.
++	 */
++	task_struct_size = ALIGN(task_struct_size, __alignof__(struct sysv_sem));
++	__task_sysvsem_offset = task_struct_size;
++	task_struct_size += sizeof(struct sysv_sem);
++
++	task_struct_size = ALIGN(task_struct_size, __alignof__(struct sysv_shm));
++	__task_sysvshm_offset = task_struct_size;
++	task_struct_size += sizeof(struct sysv_shm);
++#endif
+ 
+ 	/* create a slab on which task_structs can be allocated */
+ 	task_struct_whitelist(&useroffset, &usersize);
+ 	task_struct_cachep = kmem_cache_create_usercopy("task_struct",
+-			arch_task_struct_size, align,
++			task_struct_size, align,
+ 			SLAB_PANIC|SLAB_ACCOUNT,
+ 			useroffset, usersize, NULL);
+ 
+diff --git a/kernel/kcmp.c b/kernel/kcmp.c
+index b0639f210..d8acdcb32 100644
+--- a/kernel/kcmp.c
++++ b/kernel/kcmp.c
+@@ -198,8 +198,8 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid_t, pid2, int, type,
+ 		break;
+ 	case KCMP_SYSVSEM:
+ #ifdef CONFIG_SYSVIPC
+-		ret = kcmp_ptr(task1->sysvsem.undo_list,
+-			       task2->sysvsem.undo_list,
++		ret = kcmp_ptr(task_sysvsem(task1)->undo_list,
++			       task_sysvsem(task2)->undo_list,
+ 			       KCMP_SYSVSEM);
+ #else
+ 		ret = -EOPNOTSUPP;

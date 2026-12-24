@@ -1,0 +1,27 @@
+From 611f27d91591984c92b18446a8b5e1fd3c79cc30 Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Mon, 9 Nov 2026 10:10:15 +0200
+Subject: [PATCH 23/23] (halium) halium.config: drop ThinLTO
+
+ashmem is Rust-only on 6.12. Rust with MODVERSIONS needs GENDWARFKSYMS, which needs !LTO.
+Google's GKI 6.12 is not LTO either, and its CRCs come from gendwarfksyms, so genksyms would not match them.
+---
+ arch/arm64/configs/halium.config | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/configs/halium.config b/arch/arm64/configs/halium.config
+index 2cf904272..4688a19f9 100644
+--- a/arch/arm64/configs/halium.config
++++ b/arch/arm64/configs/halium.config
+@@ -4,8 +4,9 @@ CONFIG_USER_NS=y
+ CONFIG_VT=y
+ CONFIG_NULL_TTY=y
+ CONFIG_DEVTMPFS=y
+-# CONFIG_LTO_CLANG_FULL=y will fail without a LOT of RAM
+-CONFIG_LTO_CLANG_THIN=y
++# No LTO: Rust (needed by ashmem) wants GENDWARFKSYMS, which needs !LTO.
++# Google's GKI 6.12 is not LTO either, and only gendwarfksyms gives
++# CRCs that match it.
+ # bluebinder - BT/RFCOMM/HIDP/RFKILL are GKI modules (module_outs), keep modular
+ CONFIG_BT=m
+ CONFIG_BT_RFCOMM=m

@@ -1,0 +1,18 @@
+From a4b09e267a32d835af08d9f74187b9c7fc460211 Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Wed, 3 May 2023 22:41:59 +0200
+Subject: [PATCH 03/23] halium.config: set CONFIG_SYSVIPC=y
+
+---
+ arch/arm64/configs/halium.config | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/configs/halium.config b/arch/arm64/configs/halium.config
+index 0da6086a2..5350ba3be 100644
+--- a/arch/arm64/configs/halium.config
++++ b/arch/arm64/configs/halium.config
+@@ -1,3 +1,4 @@
++CONFIG_SYSVIPC=y
+ CONFIG_PID_NS=y
+ CONFIG_USER_NS=y
+ CONFIG_VT=y

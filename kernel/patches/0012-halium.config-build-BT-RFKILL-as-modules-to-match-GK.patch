@@ -1,0 +1,39 @@
+From 78e9da9bdcd4b75b5099f4748d612115c5a8fd4e Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Fri, 24 Jul 2026 14:37:58 +0300
+Subject: [PATCH 12/23] halium.config: build BT/RFKILL as modules to match GKI
+ module_outs
+
+bluetooth.ko, rfcomm.ko, hidp.ko and rfkill.ko are in the GKI
+module_outs list, so building them in (=y) fails the GKI build.
+Build them as modules. Keep BT_HCIVHCI built-in since it is not a
+GKI module and bluebinder needs /dev/vhci.
+
+(cherry picked from commit 6400daae82090a7ca6ada9aa850e9d2e2ddf41c2)
+---
+ arch/arm64/configs/halium.config | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/configs/halium.config b/arch/arm64/configs/halium.config
+index 414180d76..ee896f2d6 100644
+--- a/arch/arm64/configs/halium.config
++++ b/arch/arm64/configs/halium.config
+@@ -6,12 +6,13 @@ CONFIG_NULL_TTY=y
+ CONFIG_DEVTMPFS=y
+ # CONFIG_LTO_CLANG_FULL=y will fail without a LOT of RAM
+ CONFIG_LTO_CLANG_THIN=y
+-# bluebinder
+-CONFIG_BT=y
+-CONFIG_BT_RFCOMM=y
+-CONFIG_BT_HIDP=y
++# bluebinder - BT/RFCOMM/HIDP/RFKILL are GKI modules (module_outs), keep modular
++CONFIG_BT=m
++CONFIG_BT_RFCOMM=m
++CONFIG_BT_HIDP=m
++# HCIVHCI is not a GKI module; keep built-in for bluebinder /dev/vhci
+ CONFIG_BT_HCIVHCI=y
+-CONFIG_RFKILL=y
++CONFIG_RFKILL=m
+ # Do not enforce kernel modules signature
+ # CONFIG_MODULE_SIG_FORCE is not set
+ # CONFIG_MODULE_SIG_PROTECT is not set

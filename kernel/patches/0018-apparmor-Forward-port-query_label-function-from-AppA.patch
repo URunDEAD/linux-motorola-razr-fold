@@ -1,0 +1,70 @@
+From 2b6bd56bb1ac517187eb30fa6afd843c76e46264 Mon Sep 17 00:00:00 2001
+From: Alfred Neumayer <dev.beidl@gmail.com>
+Date: Mon, 27 Apr 2020 11:44:13 +0200
+Subject: [PATCH 18/23] apparmor: Forward-port query_label function from
+ AppArmor 3.0rc
+
+This fixes the gallery not showing thumbnails due to query_label failing.
+
+[6.1]: test attaching taken picture for MMS instead
+
+(cherry picked from commit eec4804333e310d5de20227c2273ebf498898d63)
+---
+ security/apparmor/apparmorfs.c    | 10 +++++-----
+ security/apparmor/include/perms.h | 11 +++++++++++
+ 2 files changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/security/apparmor/apparmorfs.c b/security/apparmor/apparmorfs.c
+index 8d5c1260e..c43c80bca 100644
+--- a/security/apparmor/apparmorfs.c
++++ b/security/apparmor/apparmorfs.c
+@@ -779,6 +779,8 @@ static ssize_t query_label(char *buf, size_t buf_len,
+ 	 */
+ 	match_str = label_name + label_name_len + 1;
+ 	match_len = query_len - label_name_len - 1;
++	if (!match_len)
++		return -EINVAL;
+ 
+ 	curr = begin_current_label_crit_section();
+ 	label = aa_label_parse(curr, label_name, GFP_KERNEL, false, false);
+@@ -786,15 +788,13 @@ static ssize_t query_label(char *buf, size_t buf_len,
+ 	if (IS_ERR(label))
+ 		return PTR_ERR(label);
+ 
+-	perms = allperms;
++	aa_perms_all(&perms);
+ 	if (view_only) {
+-		label_for_each_in_ns(i, labels_ns(label), label, profile) {
++		label_for_each_in_ns(i, labels_ns(label), label, profile)
+ 			profile_query_cb(profile, &perms, match_str, match_len);
+-		}
+ 	} else {
+-		label_for_each(i, label, profile) {
++		label_for_each(i, label, profile)
+ 			profile_query_cb(profile, &perms, match_str, match_len);
+-		}
+ 	}
+ 	aa_put_label(label);
+ 
+diff --git a/security/apparmor/include/perms.h b/security/apparmor/include/perms.h
+index 0f7e913c3..fd14391f0 100644
+--- a/security/apparmor/include/perms.h
++++ b/security/apparmor/include/perms.h
+@@ -96,6 +96,17 @@ struct aa_perms {
+ #define AA_INDEX_NONE			0
+ 
+ #define ALL_PERMS_MASK 0xffffffff
++
++#define aa_perms_clear(X) memset((X), 0, sizeof(*(X)));
++#define aa_perms_all(X)						\
++	do {							\
++		aa_perms_clear(X);				\
++		(X)->allow = ALL_PERMS_MASK;			\
++		/* the following are only used for denials */	\
++		(X)->quiet = ALL_PERMS_MASK;			\
++		(X)->hide = ALL_PERMS_MASK;			\
++	} while (0)
++
+ extern struct aa_perms nullperms;
+ extern struct aa_perms allperms;
+ 

@@ -1,0 +1,24 @@
+From 9785d59f8c9cfc96f9bd117f71e1f1e3308c9594 Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Sat, 7 Nov 2026 13:41:35 +0200
+Subject: [PATCH 21/23] halium.config: use the renamed squashfs percpu
+ decompressor option
+
+SQUASHFS_DECOMP_MULTI_PERCPU became SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU in 6.2, so the old name was silently dropped.
+---
+ arch/arm64/configs/halium.config | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/halium.config b/arch/arm64/configs/halium.config
+index aca969f51..2cf904272 100644
+--- a/arch/arm64/configs/halium.config
++++ b/arch/arm64/configs/halium.config
+@@ -27,7 +27,7 @@ CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder,anbox-binder,anbox-hwbi
+ CONFIG_NETFILTER_XT_TARGET_CHECKSUM=y
+ CONFIG_SQUASHFS=y
+ CONFIG_SQUASHFS_FILE_DIRECT=y
+-CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y
++CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU=y
+ # Snap
+ CONFIG_SQUASHFS_LZ4=y
+ CONFIG_SQUASHFS_LZO=y

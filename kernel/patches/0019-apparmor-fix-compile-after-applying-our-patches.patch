@@ -1,0 +1,386 @@
+From dd2e9cd08d386e24c11fd75967ef413a9e907649 Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Fri, 13 Feb 2026 15:23:37 +0200
+Subject: [PATCH 19/23] apparmor: fix compile after applying our patches
+
+(cherry picked from commit da2cec24b806949512c602d81fe278503d48dac1)
+[6.12: rename the local aa_sock() helper, which clashes with the
+LSM blob accessor, and copy the 6.12 unix_state_double_lock(), as
+U_LOCK_SECOND is gone]
+---
+ security/apparmor/af_unix.c       | 122 ++++++++++++++++++------------
+ security/apparmor/file.c          |   2 +-
+ security/apparmor/include/label.h |   2 +-
+ security/apparmor/net.c           |   4 +-
+ 4 files changed, 76 insertions(+), 54 deletions(-)
+
+diff --git a/security/apparmor/af_unix.c b/security/apparmor/af_unix.c
+index a80daa314..6f89d784e 100644
+--- a/security/apparmor/af_unix.c
++++ b/security/apparmor/af_unix.c
+@@ -22,17 +22,39 @@
+ #include "include/policy.h"
+ #include "include/cred.h"
+ 
+-static inline struct sock *aa_sock(struct unix_sock *u)
++static inline struct sock *unix_to_sock(struct unix_sock *u)
+ {
+ 	return &u->sk;
+ }
+ 
++static struct aa_ruleset *unix_rules(struct aa_profile *profile)
++{
++	return list_first_entry(&profile->rules, struct aa_ruleset, list);
++}
++
++static struct aa_policydb *unix_policy(struct aa_profile *profile)
++{
++	return unix_rules(profile)->policy;
++}
++
++static int unix_str_perm(const char *op, struct aa_profile *profile,
++			 const char *name, u32 request, struct path_cond *cond,
++			 struct aa_perms *perms)
++{
++	struct aa_policydb *file = unix_rules(profile)->file;
++
++	aa_str_perms(file, file->start[AA_CLASS_FILE], name, cond, perms);
++	return aa_audit_file(current_cred(), profile, perms, op, request, name,
++			     NULL, NULL, cond->uid, NULL,
++			     request & ~perms->allow ? -EACCES : 0);
++}
++
+ static inline int unix_fs_perm(const char *op, u32 mask, struct aa_label *label,
+ 			       struct unix_sock *u, int flags)
+ {
+ 	AA_BUG(!label);
+ 	AA_BUG(!u);
+-	AA_BUG(!UNIX_FS(aa_sock(u)));
++	AA_BUG(!UNIX_FS(unix_to_sock(u)));
+ 
+ 	if (unconfined(label) || !LABEL_MEDIATES(label, AA_CLASS_FILE))
+ 		return 0;
+@@ -48,14 +70,14 @@ static inline int unix_fs_perm(const char *op, u32 mask, struct aa_label *label,
+ 		 */
+ 		struct aa_sk_ctx *ctx = aa_sock(&u->sk);
+ 		if (ctx->path.dentry)
+-			return aa_path_perm(op, label, &ctx->path, flags, mask,
++			return aa_path_perm(op, current_cred(), label, &ctx->path, flags, mask,
+ 					    &cond);
+ 		return fn_for_each_confined(label, profile,
+ 			((flags | profile->path_flags) & PATH_MEDIATE_DELETED) ?
+-				__aa_path_perm(op, profile,
++				unix_str_perm(op, profile,
+ 					       u->addr->name->sun_path, mask,
+-					       &cond, flags, &perms) :
+-				aa_audit_file(profile, &nullperms, op, mask,
++					       &cond, &perms) :
++				aa_audit_file(current_cred(), profile, &nullperms, op, mask,
+ 					      u->addr->name->sun_path, NULL,
+ 					      NULL, cond.uid,
+ 					      "Failed name lookup - "
+@@ -66,7 +88,8 @@ static inline int unix_fs_perm(const char *op, u32 mask, struct aa_label *label,
+ 					  u->path.dentry->d_inode->i_mode
+ 		};
+ 
+-		return aa_path_perm(op, label, &u->path, flags, mask, &cond);
++		return aa_path_perm(op, current_cred(), label, &u->path,
++				    flags, mask, &cond);
+ 	}
+ 
+ 	return 0;
+@@ -80,7 +103,7 @@ static unsigned int match_to_prot(struct aa_profile *profile,
+ 	__be16 buffer[2];
+ 	buffer[0] = cpu_to_be16(type);
+ 	buffer[1] = cpu_to_be16(protocol);
+-	state = aa_dfa_match_len(profile->policy.dfa, state, (char *) &buffer,
++	state = aa_dfa_match_len(unix_policy(profile)->dfa, state, (char *) &buffer,
+ 				 4);
+ 	if (!state)
+ 		*info = "failed type and protocol match";
+@@ -92,15 +115,15 @@ static unsigned int match_addr(struct aa_profile *profile, unsigned int state,
+ {
+ 	if (addr)
+ 		/* include leading \0 */
+-		state = aa_dfa_match_len(profile->policy.dfa, state,
++		state = aa_dfa_match_len(unix_policy(profile)->dfa, state,
+ 					 addr->sun_path,
+ 					 unix_addr_len(addrlen));
+ 	else
+ 		/* anonymous end point */
+-		state = aa_dfa_match_len(profile->policy.dfa, state, "\x01",
++		state = aa_dfa_match_len(unix_policy(profile)->dfa, state, "\x01",
+ 					 1);
+ 	/* todo change to out of band */
+-	state = aa_dfa_null_transition(profile->policy.dfa, state);
++	state = aa_dfa_null_transition(unix_policy(profile)->dfa, state);
+ 	return state;
+ }
+ 
+@@ -114,7 +137,7 @@ static unsigned int match_to_local(struct aa_profile *profile,
+ 		state = match_addr(profile, state, addr, addrlen);
+ 		if (state) {
+ 			/* todo: local label matching */
+-			state = aa_dfa_null_transition(profile->policy.dfa,
++			state = aa_dfa_null_transition(unix_policy(profile)->dfa,
+ 						       state);
+ 			if (!state)
+ 				*info = "failed local label match";
+@@ -151,7 +174,7 @@ static inline unsigned int match_to_cmd(struct aa_profile *profile,
+ {
+ 	state = match_to_sk(profile, state, u, info);
+ 	if (state) {
+-		state = aa_dfa_match_len(profile->policy.dfa, state, &cmd, 1);
++		state = aa_dfa_match_len(unix_policy(profile)->dfa, state, &cmd, 1);
+ 		if (!state)
+ 			*info = "failed cmd selection match";
+ 	}
+@@ -176,13 +199,13 @@ static inline unsigned int match_to_peer(struct aa_profile *profile,
+ }
+ 
+ static int do_perms(struct aa_profile *profile, unsigned int state, u32 request,
+-		    struct common_audit_data *sa)
++		    struct apparmor_audit_data *sa)
+ {
+ 	struct aa_perms perms;
+ 
+ 	AA_BUG(!profile);
+ 
+-	aa_compute_perms(profile->policy.dfa, state, &perms);
++	perms = *aa_lookup_perms(unix_policy(profile), state);
+ 	aa_apply_modes_to_perms(profile, &perms);
+ 	return aa_check_perms(profile, &perms, request, sa,
+ 			      audit_net_cb);
+@@ -190,18 +213,18 @@ static int do_perms(struct aa_profile *profile, unsigned int state, u32 request,
+ 
+ static int match_label(struct aa_profile *profile, struct aa_profile *peer,
+ 			      unsigned int state, u32 request,
+-			      struct common_audit_data *sa)
++			      struct apparmor_audit_data *sa)
+ {
+ 	AA_BUG(!profile);
+ 	AA_BUG(!peer);
+ 
+-	aad(sa)->peer = &peer->label;
++	sa->peer = &peer->label;
+ 
+ 	if (state) {
+-		state = aa_dfa_match(profile->policy.dfa, state,
++		state = aa_dfa_match(unix_policy(profile)->dfa, state,
+ 				     peer->base.hname);
+ 		if (!state)
+-			aad(sa)->info = "failed peer label match";
++			sa->info = "failed peer label match";
+ 	}
+ 	return do_perms(profile, state, request, sa);
+ }
+@@ -221,9 +244,9 @@ static int profile_create_perm(struct aa_profile *profile, int family,
+ 	AA_BUG(!profile);
+ 	AA_BUG(profile_unconfined(profile));
+ 
+-	if ((state = PROFILE_MEDIATES_AF(profile, AF_UNIX))) {
++	if ((state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX))) {
+ 		state = match_to_prot(profile, state, type, protocol,
+-				      &aad(&sa)->info);
++				      &sa.info);
+ 		return do_perms(profile, state, AA_MAY_CREATE, &sa);
+ 	}
+ 
+@@ -254,10 +277,10 @@ static inline int profile_sk_perm(struct aa_profile *profile, const char *op,
+ 	AA_BUG(UNIX_FS(sk));
+ 	AA_BUG(profile_unconfined(profile));
+ 
+-	state = PROFILE_MEDIATES_AF(profile, AF_UNIX);
++	state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX);
+ 	if (state) {
+ 		state = match_to_sk(profile, state, unix_sk(sk),
+-				    &aad(&sa)->info);
++				    &sa.info);
+ 		return do_perms(profile, state, request, &sa);
+ 	}
+ 
+@@ -309,16 +332,16 @@ static int profile_bind_perm(struct aa_profile *profile, struct sock *sk,
+ 	AA_BUG(profile_unconfined(profile));
+ 	AA_BUG(unix_addr_fs(addr, addrlen));
+ 
+-	state = PROFILE_MEDIATES_AF(profile, AF_UNIX);
++	state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX);
+ 	if (state) {
+ 		/* bind for abstract socket */
+-		aad(&sa)->net.addr = unix_addr(addr);
+-		aad(&sa)->net.addrlen = addrlen;
++		sa.net.addr = unix_addr(addr);
++		sa.net.addrlen = addrlen;
+ 
+ 		state = match_to_local(profile, state,
+ 				       sk->sk_type, sk->sk_protocol,
+ 				       unix_addr(addr), addrlen,
+-				       &aad(&sa)->info);
++				       &sa.info);
+ 		return do_perms(profile, state, AA_MAY_BIND, &sa);
+ 	}
+ 
+@@ -364,17 +387,17 @@ static int profile_listen_perm(struct aa_profile *profile, struct sock *sk,
+ 	AA_BUG(UNIX_FS(sk));
+ 	AA_BUG(profile_unconfined(profile));
+ 
+-	state = PROFILE_MEDIATES_AF(profile, AF_UNIX);
++	state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX);
+ 	if (state) {
+ 		__be16 b = cpu_to_be16(backlog);
+ 
+ 		state = match_to_cmd(profile, state, unix_sk(sk), CMD_LISTEN,
+-				     &aad(&sa)->info);
++				     &sa.info);
+ 		if (state) {
+-			state = aa_dfa_match_len(profile->policy.dfa, state,
++			state = aa_dfa_match_len(unix_policy(profile)->dfa, state,
+ 						 (char *) &b, 2);
+ 			if (!state)
+-				aad(&sa)->info = "failed listen backlog match";
++				sa.info = "failed listen backlog match";
+ 		}
+ 		return do_perms(profile, state, AA_MAY_LISTEN, &sa);
+ 	}
+@@ -411,10 +434,10 @@ static inline int profile_accept_perm(struct aa_profile *profile,
+ 	AA_BUG(UNIX_FS(sk));
+ 	AA_BUG(profile_unconfined(profile));
+ 
+-	state = PROFILE_MEDIATES_AF(profile, AF_UNIX);
++	state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX);
+ 	if (state) {
+ 		state = match_to_sk(profile, state, unix_sk(sk),
+-				    &aad(&sa)->info);
++				    &sa.info);
+ 		return do_perms(profile, state, AA_MAY_ACCEPT, &sa);
+ 	}
+ 
+@@ -461,17 +484,17 @@ static int profile_opt_perm(struct aa_profile *profile, const char *op, u32 requ
+ 	AA_BUG(UNIX_FS(sk));
+ 	AA_BUG(profile_unconfined(profile));
+ 
+-	state = PROFILE_MEDIATES_AF(profile, AF_UNIX);
++	state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX);
+ 	if (state) {
+ 		__be16 b = cpu_to_be16(optname);
+ 
+ 		state = match_to_cmd(profile, state, unix_sk(sk), CMD_OPT,
+-				     &aad(&sa)->info);
++				     &sa.info);
+ 		if (state) {
+-			state = aa_dfa_match_len(profile->policy.dfa, state,
++			state = aa_dfa_match_len(unix_policy(profile)->dfa, state,
+ 						 (char *) &b, 2);
+ 			if (!state)
+-				aad(&sa)->info = "failed sockopt match";
++				sa.info = "failed sockopt match";
+ 		}
+ 		return do_perms(profile, state, request, &sa);
+ 	}
+@@ -500,7 +523,7 @@ int aa_unix_opt_perm(const char *op, u32 request, struct socket *sock, int level
+ static int profile_peer_perm(struct aa_profile *profile, const char *op, u32 request,
+ 			     struct sock *sk, struct sock *peer_sk,
+ 			     struct aa_label *peer_label,
+-			     struct common_audit_data *sa)
++			     struct apparmor_audit_data *sa)
+ {
+ 	unsigned int state;
+ 
+@@ -510,7 +533,7 @@ static int profile_peer_perm(struct aa_profile *profile, const char *op, u32 req
+ 	AA_BUG(!peer_sk);
+ 	AA_BUG(UNIX_FS(peer_sk));
+ 
+-	state = PROFILE_MEDIATES_AF(profile, AF_UNIX);
++	state = RULE_MEDIATES_AF(unix_rules(profile), AF_UNIX);
+ 	if (state) {
+ 		struct aa_sk_ctx *peer_ctx = aa_sock(peer_sk);
+ 		struct aa_profile *peerp;
+@@ -521,7 +544,7 @@ static int profile_peer_perm(struct aa_profile *profile, const char *op, u32 req
+ 			len = unix_sk(peer_sk)->addr->len;
+ 		}
+ 		state = match_to_peer(profile, state, unix_sk(sk),
+-				      addr, len, &aad(sa)->info);
++				      addr, len, &sa->info);
+ 		if (!peer_label)
+ 			peer_label = peer_ctx->label;
+ 		return fn_for_each_in_ns(peer_label, peerp,
+@@ -547,14 +570,14 @@ int aa_unix_peer_perm(struct aa_label *label, const char *op, u32 request,
+ 	AA_BUG(!sk);
+ 	AA_BUG(!peer_sk);
+ 
+-	if (UNIX_FS(aa_sock(peeru)))
++	if (UNIX_FS(unix_to_sock(peeru)))
+ 		return unix_fs_perm(op, request, label, peeru, 0);
+-	else if (UNIX_FS(aa_sock(u)))
++	else if (UNIX_FS(unix_to_sock(u)))
+ 		return unix_fs_perm(op, request, label, u, 0);
+ 	else {
+ 		struct aa_profile *profile;
+ 		DEFINE_AUDIT_SK(sa, op, sk);
+-		aad(&sa)->net.peer_sk = peer_sk;
++		sa.net.peer_sk = peer_sk;
+ 
+ 		/* TODO: ns!!! */
+ 		if (!net_eq(sock_net(sk), sock_net(peer_sk))) {
+@@ -578,13 +601,12 @@ static void unix_state_double_lock(struct sock *sk1, struct sock *sk2)
+ 		unix_state_lock(sk1);
+ 		return;
+ 	}
+-	if (sk1 < sk2) {
+-		unix_state_lock(sk1);
+-		unix_state_lock_nested(sk2);
+-	} else {
+-		unix_state_lock(sk2);
+-		unix_state_lock_nested(sk1);
+-	}
++
++	if (sk1 > sk2)
++		swap(sk1, sk2);
++
++	unix_state_lock(sk1);
++	unix_state_lock(sk2);
+ }
+ 
+ static void unix_state_double_unlock(struct sock *sk1, struct sock *sk2)
+diff --git a/security/apparmor/file.c b/security/apparmor/file.c
+index a6979c871..53dc41dcd 100644
+--- a/security/apparmor/file.c
++++ b/security/apparmor/file.c
+@@ -223,7 +223,7 @@ static int __aa_path_perm(const char *op, const struct cred *subj_cred,
+ 	int e = 0;
+ 
+ 	if (profile_unconfined(profile) ||
+-	    ((flags & PATH_SOCK_COND) && !PROFILE_MEDIATES_AF(profile, AF_UNIX)))
++	    ((flags & PATH_SOCK_COND) && !RULE_MEDIATES_AF(rules, AF_UNIX)))
+ 		return 0;
+ 	aa_str_perms(rules->file, rules->file->start[AA_CLASS_FILE],
+ 		     name, cond, perms);
+diff --git a/security/apparmor/include/label.h b/security/apparmor/include/label.h
+index 2a72e6b17..a6453e0cc 100644
+--- a/security/apparmor/include/label.h
++++ b/security/apparmor/include/label.h
+@@ -261,7 +261,7 @@ for ((I).i = (I).j = 0;							\
+ 	struct label_it i;						\
+ 	int ret = 0;							\
+ 	label_for_each(i, (L), profile) {				\
+-		if (RULE_MEDIATES(&profile->rules, (C))) {		\
++		if (ANY_RULE_MEDIATES(&profile->rules, (C))) {	\
+ 			ret = 1;					\
+ 			break;						\
+ 		}							\
+diff --git a/security/apparmor/net.c b/security/apparmor/net.c
+index fc9ae8117..3e51b8d12 100644
+--- a/security/apparmor/net.c
++++ b/security/apparmor/net.c
+@@ -95,9 +95,9 @@ static void audit_unix_addr(struct audit_buffer *ab, const char *str,
+ }
+ 
+ static void audit_unix_sk_addr(struct audit_buffer *ab, const char *str,
+-			       struct sock *sk)
++			       const struct sock *sk)
+ {
+-	struct unix_sock *u = unix_sk(sk);
++	const struct unix_sock *u = sk ? unix_sk(sk) : NULL;
+ 	if (u && u->addr)
+ 		audit_unix_addr(ab, str, u->addr->name, u->addr->len);
+ 	else

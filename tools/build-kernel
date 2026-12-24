@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Builds the Ubuntu Touch kernel with the toolchain the stock kernel used. Host only.
+# usage: build-kernel <build dir> [initramfs.cpio]   (result in <build dir>/out-blanc[-diag])
+set -euo pipefail
+BUILD="${1:?usage: build-kernel <build dir> [initramfs.cpio]}"; INITRAMFS="${2:-}"
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+SRC="$BUILD/linux-blanc"; P="$BUILD/kernel/prebuilts"; OUT="$BUILD/out-blanc${INITRAMFS:+-diag}"
+[[ "$BUILD$INITRAMFS" != *" "* ]] || { echo "paths must not contain spaces" >&2; exit 1; }
+export PATH="$P/clang/host/linux-x86/clang-r536225/bin:$P/rust/linux-x86/1.82.0.p2/bin:$P/clang-tools/linux-x86/bin:$P/kernel-build-tools/linux-x86/bin:$PATH"
+export LIBCLANG_PATH="$P/clang/host/linux-x86/clang-r536225/lib"
+export KBUILD_BUILD_USER=blanc KBUILD_BUILD_HOST=blanc KBUILD_BUILD_TIMESTAMP="$(git -C "$SRC" show -s --format=%cD HEAD)"
+mkdir -p "$OUT"
+cp "$HERE/kernel/blanc.config" "$OUT/blanc.config"
+if [ -n "$INITRAMFS" ]; then printf 'CONFIG_INITRAMFS_SOURCE="%s"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\n' "$INITRAMFS" >> "$OUT/blanc.config"; fi
+mk() { make -C "$SRC" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)" "$@"; }
+mk gki_defconfig >/dev/null
+(cd "$SRC" && ARCH=arm64 scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" arch/arm64/configs/halium.config "$OUT/blanc.config" >/dev/null)
+mk olddefconfig >/dev/null
+# Every option we asked for must have survived dependency resolution.
+missing=0
+while read -r line; do
+  grep -qxF "$line" "$OUT/.config" || { echo "option not applied: $line" >&2; missing=1; }
+done < <(cat "$SRC/arch/arm64/configs/halium.config" "$OUT/blanc.config" | grep -E '^CONFIG_' | awk -F= '{v[$1]=$0} END{for(k in v) print v[k]}')
+if grep -qE '^CONFIG_CGROUP_(DEVICE|PIDS)=y' "$OUT/.config"; then echo "forbidden cgroup option is on" >&2; missing=1; fi
+[ $missing -eq 0 ] || exit 1
+mk Image modules
+ls -l "$OUT/arch/arm64/boot/Image" "$OUT/Module.symvers"

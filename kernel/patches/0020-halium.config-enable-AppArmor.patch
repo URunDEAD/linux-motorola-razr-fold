@@ -1,0 +1,26 @@
+From a8b0e158305fe8bfe09ca298cabc45154c9e5448 Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Fri, 13 Feb 2026 15:53:10 +0200
+Subject: [PATCH 20/23] halium.config: enable AppArmor
+
+(cherry picked from commit 166f51b1bb6e9fa1802fcd76eb64d87845330e11)
+---
+ arch/arm64/configs/halium.config | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/configs/halium.config b/arch/arm64/configs/halium.config
+index ee896f2d6..aca969f51 100644
+--- a/arch/arm64/configs/halium.config
++++ b/arch/arm64/configs/halium.config
+@@ -17,6 +17,11 @@ CONFIG_RFKILL=m
+ # CONFIG_MODULE_SIG_FORCE is not set
+ # CONFIG_MODULE_SIG_PROTECT is not set
+ 
++# AppArmor
++CONFIG_SECURITY_APPARMOR=y
++CONFIG_DEFAULT_SECURITY_APPARMOR=y
++CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,apparmor,selinux,smack,tomoyo,bpf"
++
+ # Waydroid
+ CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder,anbox-binder,anbox-hwbinder,anbox-vndbinder"
+ CONFIG_NETFILTER_XT_TARGET_CHECKSUM=y

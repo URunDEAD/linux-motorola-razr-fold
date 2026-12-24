@@ -1,0 +1,41 @@
+From af1f1e2da4faec60dc0501d49cee93ac1c18b81b Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Fri, 24 Jul 2026 15:21:53 +0300
+Subject: [PATCH 13/23] abi_gki_aarch64_pixel: add BT symbols required by
+ hci_vhci.ko
+
+hci_vhci.ko (bluebinder) needs these from bluetooth.ko now that BT is
+modular. Placed in the pixel list for now; to be moved to a halium
+symbol-list fragment.
+
+(cherry picked from commit 2e23fb9b298999986021c909d215ea6ea401921b)
+---
+ gki/aarch64/symbols/pixel | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/gki/aarch64/symbols/pixel b/gki/aarch64/symbols/pixel
+index 5eeee163a..5aedba7f5 100644
+--- a/gki/aarch64/symbols/pixel
++++ b/gki/aarch64/symbols/pixel
+@@ -95,6 +95,7 @@
+   bpf_trace_run7
+   bpf_trace_run8
+   bpf_trace_run9
++  bt_err
+   build_skb
+   bus_find_device
+   bus_for_each_dev
+@@ -1104,6 +1105,13 @@
+   handle_sysrq
+   hashlen_string
+   have_governor_per_policy
++  hci_alloc_dev_priv
++  hci_free_dev
++  hci_recv_frame
++  hci_register_dev
++  hci_resume_dev
++  hci_suspend_dev
++  hci_unregister_dev
+   hdmi_avi_infoframe_pack
+   hdmi_drm_infoframe_init
+   hdmi_infoframe_pack

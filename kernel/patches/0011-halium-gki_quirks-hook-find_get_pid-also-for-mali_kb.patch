@@ -1,0 +1,26 @@
+From 81d50bc1b86c8eec1dfe6e53625e8d2bf07e0426 Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Fri, 6 Mar 2026 16:33:31 +0200
+Subject: [PATCH 11/23] (halium) gki_quirks: hook find_get_pid also for
+ mali_kbase_mt6878
+
+Same issue related to Waydroid as with Helio G99 previously.
+---
+ kernel/module/gki_quirks.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/kernel/module/gki_quirks.c b/kernel/module/gki_quirks.c
+index 238a75753..e50648428 100755
+--- a/kernel/module/gki_quirks.c
++++ b/kernel/module/gki_quirks.c
+@@ -25,8 +25,9 @@ static const struct gki_quirks_hook gki_quirks_list[] = {
+ 	 * with the global ids from task_struct of "current".
+ 	 */
+ 	{ "mali_kbase", "find_get_pid", find_get_pid_global_ns },
+-	// Ditto for MT6789 SoC devices, needed for Waydroid
++	// Ditto for MTK SoC devices, needed for Waydroid
+ 	{ "mali_kbase_mt6789", "find_get_pid", find_get_pid_global_ns },
++        { "mali_kbase_mt6878", "find_get_pid", find_get_pid_global_ns },
+ 
+ 	{ } /* terminating entry must be last */
+ };
