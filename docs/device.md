@@ -44,3 +44,11 @@ On: `NET_NS`, `UTS_NS`, `ANDROID_BINDERFS`, `OVERLAY_FS`, `VETH`, `BRIDGE`, `USB
 
 So the stock kernel is not expected to host Ubuntu Touch. A rebuilt kernel must turn the needed options on
 while still loading the vendor's prebuilt modules, which are checked against symbol versions.
+
+## Touch and pen path
+
+Both displays use the `goodix_thp` kernel driver (two interrupt threads on the phone). According to Motorola's published
+source it hands raw frames to userspace, which returns finger and pen coordinates. On the phone two vendor services run
+beside it: `com.motorola.hardware.display.touch-service` and `com.motorola.hardware.display.stylus-service`.
+They live in the vendor partition, so a Halium port that keeps the stock vendor may be able to run them unchanged. Untested.
+A route without the stock vendor would need a replacement, for which no public source has been found.
