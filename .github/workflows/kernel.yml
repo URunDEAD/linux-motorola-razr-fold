@@ -40,7 +40,7 @@ jobs:
           cd "$RUNNER_TEMP/result" && sha256sum -- * | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kernel-blanc-${{ github.sha }}
+          name: kernel-blanc-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/result
           retention-days: 30
 
