@@ -53,8 +53,7 @@ while still loading the vendor's prebuilt modules, which are checked against sym
 Both displays use the `goodix_thp` kernel driver (two interrupt threads on the phone). According to Motorola's published
 source it hands raw frames to userspace, which returns finger and pen coordinates. On the phone two vendor services run
 beside it: `com.motorola.hardware.display.touch-service` and `com.motorola.hardware.display.stylus-service`.
-They live in the vendor partition. The Ubuntu Touch port keeps the stock vendor and runs them unchanged: touch works on the inner
-display, the pen has not been tried by hand.
+They live in the vendor partition. The Ubuntu Touch port keeps the stock vendor and runs them unchanged.
 A route without the stock vendor would need a replacement, for which no public source has been found.
 
 | Device | Range X / Y | Maps to |
