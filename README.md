@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml/badge.svg?branch=dev" alt="Checks"></a>
   <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml/badge.svg?branch=dev" alt="Kernel"></a>
+  <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/releases/latest"><img src="https://img.shields.io/github/v/release/URunDEAD/linux-motorola-razr-fold?label=download" alt="Download"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="GPL-3.0"></a>
 </p>
 
@@ -28,6 +29,11 @@
 | Memory and storage | 16 GB, 512 GB |
 | Displays | 2484 × 2232 inside, 1080 × 2520 outside |
 | Kernel | 6.12.38, Android 16 GKI |
+
+## Download
+
+The [latest release](https://github.com/URunDEAD/linux-motorola-razr-fold/releases/latest) has the kernel image, its configuration and
+its source. The image is for building ports and is not a complete system.
 
 ## Building
 
@@ -55,7 +61,9 @@ cargo run --release --manifest-path tools/kmicheck/Cargo.toml -- ~/blanc/out-bla
 
 ## Contributing
 
-Open pull requests against `dev`. `tools/check` runs the tests locally.
+Open pull requests against `dev`. `tools/check` runs the tests locally. If the GitHub checks do not start
+by themselves, maintainers can run `gh workflow run checks.yml --ref dev` and `gh workflow run kernel.yml --ref dev`.
+A changed kernel is released after the merge to `main`.
 
 ## Licence
 

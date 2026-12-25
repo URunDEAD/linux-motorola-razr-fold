@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Publishes the kernel of the current main commit as a GitHub release. .github/workflows/release.yml runs it.
+# Nothing is built here: the files are the ones the Kernel workflow built and checked on dev before the merge.
+# Does nothing when the kernel has not changed since the last release.
+# usage: release-kernel [--dry-run]   (needs GH_TOKEN and the full history with tags)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+DRY=0; [ "${1:-}" != --dry-run ] || DRY=1
+REPO="${GITHUB_REPOSITORY:-URunDEAD/linux-motorola-razr-fold}"
+inputs=(kernel tools/fetch-kernel tools/build-kernel)
+
+last=$(gh release list -R "$REPO" --exclude-drafts -L 100 --json tagName --jq '.[].tagName | select(test("-blanc\\.[0-9]+$"))' | sort -V | tail -1)
+if [ -n "$last" ] && git diff --quiet "refs/tags/$last" HEAD -- "${inputs[@]}"; then
+  echo "the kernel has not changed since $last, nothing to release"; exit 0
+fi
+
+# main only takes merges from dev, so the tested commit is the second parent and has the same content.
+tested=$(git rev-parse --verify -q "HEAD^2") || { echo "HEAD is not a merge from dev" >&2; exit 1; }
+git diff --quiet "$tested" HEAD || { echo "the merge differs from the tested commit $tested" >&2; exit 1; }
+run=$(gh api "repos/$REPO/actions/workflows/kernel.yml/runs?branch=dev&status=success&per_page=100" \
+  --jq "[.workflow_runs[] | select(.head_sha == \"$tested\" and .head_repository.full_name == \"$REPO\")][0].id // empty")
+[ -n "$run" ] || { echo "no successful kernel build of $tested" >&2; exit 1; }
+
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+gh run download "$run" -R "$REPO" -n "kernel-blanc-$tested" -D "$work"
+(cd "$work" && sha256sum --strict -c SHA256SUMS)
+version=$(grep -aom1 'Linux version [0-9.]*' "$work/Image" | grep -o '[0-9.]*$')
+for f in Image Module.symvers config hci_vhci.ko "linux-$version-blanc.tar.xz"; do
+  [ -s "$work/$f" ] || { echo "$f is missing from the build" >&2; exit 1; }
+done
+number=1; case "$last" in "$version-blanc."*) number=$((${last##*.} + 1));; esac
+tag="$version-blanc.$number"
+
+cat > "$work/notes.md" <<NOTES
+Linux $version for the Motorola Razr Fold (XT2651-1, \`blanc\`), compatible with the stock drivers.
+
+| File | |
+|---|---|
+| \`Image\` | The kernel, for use in a boot image |
+| \`hci_vhci.ko\` | Module for Bluetooth through the Android driver |
+| \`config\` | Kernel configuration |
+| \`Module.symvers\` | Symbol versions, for building further modules |
+| \`linux-$version-blanc.tar.xz\` | Complete source of this kernel, GPL-2.0 |
+| \`SHA256SUMS\` | Checksums |
+
+\`Image\` is not a complete system and cannot be flashed by itself. For a system to install, see the
+[ports](https://github.com/$REPO#ports). Read the
+[safety rules](https://github.com/$REPO/blob/$tag/docs/safety.md) before starting a kernel on a phone.
+NOTES
+echo "release $tag from build $run"
+if [ $DRY = 1 ]; then cat "$work/notes.md"; exit 0; fi
+# A draft first, so that nobody sees a release with files missing.
+mv "$work/notes.md" "$work.md"; trap 'rm -rf "$work" "$work.md"' EXIT
+gh release create "$tag" -R "$REPO" --draft --target "$(git rev-parse HEAD)" --title "Linux $version, build $number" --notes-file "$work.md" "$work"/*
+gh release edit "$tag" -R "$REPO" --draft=false --latest
