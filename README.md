@@ -92,5 +92,9 @@ Starting another one? Add this repository as a submodule and read [docs/safety.m
 Changes go to `dev`. `main` only takes merges from `dev` that passed every check. `tools/check` runs the quick ones on your computer.
 If GitHub does not start them by itself: `gh workflow run checks.yml --ref dev` and `gh workflow run kernel.yml --ref dev`.
 
-The kernel patches come from the [Halium](https://halium.org) and [UBports](https://ubports.com) developers and keep their authors and licence (GPL-2.0).
-The Rust tools are GPL-3.0-or-later. An independent project, not affiliated with Motorola or Google.
+## Licence
+
+Our own files are under the [GNU General Public License, version 3](LICENSE) or later. The kernel patches come from the
+[Halium](https://halium.org) and [UBports](https://ubports.com) developers and keep their authors and licence (GPL-2.0).
+
+An independent project, not affiliated with Motorola or Google.
