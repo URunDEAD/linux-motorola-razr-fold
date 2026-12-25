@@ -61,8 +61,9 @@ cargo run --release --manifest-path tools/kmicheck/Cargo.toml -- ~/blanc/out-bla
 
 ## Contributing
 
-Open pull requests against `dev`. `tools/check` runs the tests locally. Maintainers start the GitHub checks with
-`gh workflow run checks.yml --ref dev` and `gh workflow run kernel.yml --ref dev`. A changed kernel is released after the merge to `main`.
+Open pull requests against `dev`. `tools/check` runs the tests locally. If the GitHub checks do not start
+by themselves, maintainers can run `gh workflow run checks.yml --ref dev` and `gh workflow run kernel.yml --ref dev`.
+A changed kernel is released after the merge to `main`.
 
 ## Licence
 

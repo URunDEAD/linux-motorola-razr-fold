@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
-  # Pushes do not start workflows in this repository at the moment, so main is also looked at every six hours.
+  # GitHub does not always start workflows for pushes to this repository, so main is also looked at every six hours.
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
