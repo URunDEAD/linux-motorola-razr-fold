@@ -1,17 +1,33 @@
 #!/usr/bin/env bash
-# Pre-commit check: refuse staged content that holds device identifiers or secrets.
-# Exact strings live in a private file outside this repository, one per line.
+# Refuses content that holds device identifiers or secrets.
+#   check-private          staged changes, as a pre-commit hook; also needs the private list of exact strings
+#   check-private --all    every line ever added, every commit message; uses the private list if there is one
+# The list lives in a file outside the repository, one string per line.
 set -euo pipefail
 top=$(git rev-parse --show-toplevel)
 LIST="${PRIVATE_STRINGS:-$top/../razr-fold-private/credentials/private-strings.txt}"
-[ -s "$LIST" ] || { echo "check-private: missing $LIST, refusing" >&2; exit 1; }
-if grep -qxE '[[:space:]]*' "$LIST"; then echo "check-private: blank line in list" >&2; exit 1; fi
+PATTERN='(^|[^0-9])35[0-9]{13}([^0-9]|$)|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}'
+if [ -s "$LIST" ]; then
+  if grep -qxE '[[:space:]]*' "$LIST"; then echo "check-private: blank line in list" >&2; exit 1; fi
+elif [ "${1:-}" != --all ]; then echo "check-private: missing $LIST, refusing" >&2; exit 1; fi
 fail=0
+if [ "${1:-}" = --all ]; then
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "check-private: needs the whole history" >&2; exit 1; }
+  # Both searches name the commit, never the string.
+  while read -r c; do
+    text=$(git show --no-textconv --format=%B%n%an%n%ae%n%cn%n%ce -m --text "$c" | tr -d '\0')
+    if grep -aqE "$PATTERN" <<<"$text" || { [ -s "$LIST" ] && grep -aqiFf "$LIST" <<<"$text"; }; then
+      echo "check-private: private string or secret in commit $c" >&2; fail=1
+    fi
+  done < <(git rev-list --all)
+  exit $fail
+fi
 while IFS= read -r -d '' f; do
+  [ "$(git ls-files -s -- "$f" | cut -c1-6)" != 160000 ] || continue # a submodule has its own check
   if git show ":$f" | grep -aiFf "$LIST" >/dev/null; then
     echo "check-private: private string in $f" >&2; fail=1
   fi
-  if git show ":$f" | grep -aE '(^|[^0-9])35[0-9]{13}([^0-9]|$)|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30,}' >/dev/null; then
+  if git show ":$f" | grep -aE "$PATTERN" >/dev/null; then
     echo "check-private: identifier or secret pattern in $f" >&2; fail=1
   fi
 done < <(git diff --cached --name-only -z --diff-filter=ACMR)

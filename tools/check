@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Every check that needs no phone and no long build. GitHub runs the same file. usage: tools/check
+set -euo pipefail
+cd "$(dirname "$0")/.."
+echo "== private data"; tools/check-private --all
+echo "== scripts"
+mapfile -t scripts < <(git ls-files -s | awk -F'\t' '$1 ~ /^100755/ {print $2}' | while read -r f; do head -1 "$f" | grep -qE '^#!.*(ba|/)sh' && echo "$f"; done || true)
+shellcheck -S warning -e SC2010,SC2155,SC2319 "${scripts[@]}"
+echo "== guarded fastboot"; tools/test-pfastboot
+for c in kmicheck lpextract; do
+  echo "== $c"; (cd "tools/$c"; cargo clippy -q --locked --all-targets -- -D warnings; cargo test -q --locked)
+done
+echo "== kernel patches"
+[ "$(find kernel/patches -name '*.patch' | wc -l)" = 23 ]
+for p in kernel/patches/*.patch; do git apply --numstat "$p" >/dev/null; done
+if grep -E '^CONFIG_CGROUP_(DEVICE|PIDS)=' kernel/blanc.config; then echo "these resize structures shared with stock drivers" >&2; exit 1; fi
+echo "all checks passed"

@@ -1,0 +1,42 @@
+# Builds the kernel from pinned sources with Google's toolchain, then checks it against the phone's stock drivers.
+name: Kernel
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  kernel:
+    name: kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Install build tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bc bison flex rsync cpio libssl-dev libelf-dev libdw-dev zlib1g-dev
+      - name: Fetch source and toolchain
+        run: tools/fetch-kernel "$RUNNER_TEMP/blanc"
+      - name: Build
+        run: tools/build-kernel "$RUNNER_TEMP/blanc"
+      - name: Check against the stock drivers
+        run: cargo run -q --release --locked --manifest-path tools/kmicheck/Cargo.toml -- "$RUNNER_TEMP/blanc/out-blanc/Module.symvers" kernel/stock-drivers.list | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+      - name: Collect
+        run: |
+          mkdir "$RUNNER_TEMP/result" && cd "$RUNNER_TEMP/blanc"
+          cp images/Image out-blanc/Module.symvers "$RUNNER_TEMP/result/"
+          cp out-blanc/.config "$RUNNER_TEMP/result/config"
+          find out-blanc -name hci_vhci.ko -exec cp {} "$RUNNER_TEMP/result/" \;
+          cd "$RUNNER_TEMP/result" && sha256sum -- * | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel-blanc-${{ github.sha }}
+          path: ${{ runner.temp }}/result
+          retention-days: 30

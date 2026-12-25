@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Fetches what tools/build-kernel needs into an empty directory: the kernel commit the phone runs with our patches
+# applied, and only the parts of Google's toolchain that built the stock kernel. About 7 GB. Host only.
+# Every part is pinned to a git commit, so git itself checks the content.
+# usage: fetch-kernel <build dir>
+set -euo pipefail
+BUILD="${1:?usage: fetch-kernel <build dir>}"; HERE=$(cd "$(dirname "$0")/.." && pwd)
+AOSP=https://android.googlesource.com
+[[ "$BUILD" != *" "* ]] || { echo "the build path must not contain spaces" >&2; exit 1; }
+[ ! -e "$BUILD/linux-blanc" ] || { echo "$BUILD/linux-blanc exists already" >&2; exit 1; }
+get() { # <directory> <repository> <commit> [paths to keep, all others are left out]
+  local dir="$BUILD/$1" url="$AOSP/$2" commit="$3"; shift 3
+  git init -q "$dir"
+  local try filter=()
+  if [ $# -gt 0 ]; then
+    git -C "$dir" config remote.origin.url "$url"; git -C "$dir" config remote.origin.promisor true
+    git -C "$dir" config remote.origin.partialclonefilter blob:none
+    git -C "$dir" sparse-checkout set --no-cone "$@"; filter=(--filter=blob:none); url=origin
+  fi
+  for try in 1 2 3; do
+    git -C "$dir" fetch -q --depth=1 "${filter[@]}" "$url" "$commit" && git -C "$dir" checkout -q --detach "$commit" && return
+    echo "fetching $dir failed, try $try" >&2; sleep $((try * 20))
+  done
+  return 1
+}
+P=kernel/prebuilts
+get $P/clang/host/linux-x86 platform/prebuilts/clang/host/linux-x86 77c95e8253c2c82ffd4fee92c0ad9f5ac1e8ca04 /clang-r536225/
+get $P/rust platform/prebuilts/rust 5c78b1e636b2bf68d46a6980437590fddca64147 /linux-x86/1.82.0.p2/
+get $P/clang-tools platform/prebuilts/clang-tools c03d5bc912878cdcbdc38fcb003e94116b978956 /linux-x86/
+get $P/kernel-build-tools kernel/prebuilts/build-tools 811c6e2938d53b3c318d7635b03931601a68c765 /linux-x86/
+for tool in clang/host/linux-x86/clang-r536225/bin/clang rust/linux-x86/1.82.0.p2/bin/rustc clang-tools/linux-x86/bin/bindgen kernel-build-tools/linux-x86/bin/pahole; do
+  [ -x "$BUILD/$P/$tool" ] || { echo "$tool is missing" >&2; exit 1; }
+done
+# The downloaded history is as large as the files themselves.
+[ "${KEEP_GIT:-0}" = 1 ] || rm -rf "$BUILD"/$P/{clang/host/linux-x86,rust,clang-tools,kernel-build-tools}/.git
+get linux-blanc kernel/common 1d46253471ddbacbadc2509b59177d377aa9ff30
+export GIT_COMMITTER_NAME=blanc GIT_COMMITTER_EMAIL=blanc@localhost
+git -C "$BUILD/linux-blanc" am -q --committer-date-is-author-date "$HERE"/kernel/patches/*.patch
+echo "ready: tools/build-kernel $BUILD"

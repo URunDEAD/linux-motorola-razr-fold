@@ -2,6 +2,8 @@
 //!
 //! For every module it compares each imported symbol's recorded CRC with the CRC of whoever
 //! provides that symbol: the kernel (Module.symvers) or another module in the set.
+//! `kmicheck --save [--skip <name.ko>] <directory>...` prints what the modules need as a list. The list can be
+//! given instead of the modules, so the check also works where the modules themselves cannot be shared.
 //! Exit code: 0 all match, 1 problems found, 2 bad input.
 
 use object::{Object, ObjectSection, ObjectSymbol};
@@ -65,7 +67,7 @@ fn classic_versions(data: &[u8]) -> Res<BTreeMap<String, u32>> {
     if data.len() % 64 != 0 {
         return Err("__versions size is not a multiple of 64".into());
     }
-    Ok(data.chunks_exact(64).map(|r| (cstr(&r[8..]), u32le(r))).filter(|(n, _)| !n.is_empty()).collect())
+    Ok(data.as_chunks::<64>().0.iter().map(|r| (cstr(&r[8..]), u32le(r))).filter(|(n, _)| !n.is_empty()).collect())
 }
 
 /// Extended modversions: parallel CRC array and NUL-separated names.
@@ -74,7 +76,7 @@ fn extended_versions(crcs: &[u8], names: &[u8]) -> Res<BTreeMap<String, u32>> {
     if crcs.len() != names.len() * 4 {
         return Err(format!("extended versions: {} CRC bytes for {} names", crcs.len(), names.len()));
     }
-    Ok(names.iter().zip(crcs.chunks_exact(4)).map(|(n, c)| (cstr(n), u32le(c))).collect())
+    Ok(names.iter().zip(crcs.as_chunks::<4>().0).map(|(n, c)| (cstr(n), u32le(c))).collect())
 }
 
 fn parse_module(path: &Path) -> Res<Module> {
@@ -135,6 +137,63 @@ fn check(core: &HashMap<String, u32>, built: &HashMap<String, u32>, modules: &[M
     r
 }
 
+/// Everything a set of modules imports and exports, one `import` or `export` line per symbol.
+fn save(modules: &[Module]) -> Res<String> {
+    let (mut imports, mut exports) = (BTreeMap::new(), BTreeMap::new());
+    for m in modules {
+        if m.imports.is_empty() && !m.undefined.is_empty() {
+            return Err(format!("{} has no version data", m.name));
+        }
+        for (from, to) in [(&m.imports, &mut imports), (&m.exports, &mut exports)] {
+            for (sym, crc) in from {
+                if to.insert(sym.clone(), *crc).is_some_and(|old| old != *crc) {
+                    return Err(format!("{}: another module has a different CRC for {sym}", m.name));
+                }
+            }
+        }
+    }
+    let lines = |kind: &str, l: &BTreeMap<String, u32>| -> String {
+        l.iter().map(|(s, c)| format!("{kind}\t{c:#010x}\t{s}\n")).collect()
+    };
+    Ok(lines("import", &imports) + &lines("export", &exports))
+}
+
+fn parse_list(name: &str, text: &str) -> Res<Module> {
+    let mut m = Module { name: name.into(), ..Default::default() };
+    for (i, line) in text.lines().enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('#')) {
+        let bad = || format!("{name} line {}: bad format", i + 1);
+        let f: Vec<_> = line.split('\t').collect();
+        let [kind, crc, sym] = f[..] else { return Err(bad()) };
+        let crc = u32::from_str_radix(crc.trim_start_matches("0x"), 16).map_err(|_| bad())?;
+        match kind {
+            "import" => m.imports.insert(sym.into(), crc),
+            "export" => m.exports.insert(sym.into(), crc),
+            _ => return Err(bad()),
+        };
+    }
+    Ok(m)
+}
+
+fn load(paths: &[String], skip: &[String]) -> Res<Vec<Module>> {
+    let (mut files, mut modules) = (Vec::new(), Vec::new());
+    for p in paths.iter().map(Path::new) {
+        if p.extension().is_some_and(|e| e == "list") {
+            let text = fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            modules.push(parse_list(&p.file_name().unwrap_or_default().to_string_lossy(), &text)?);
+        } else {
+            collect(p, &mut files)?;
+        }
+    }
+    files.sort();
+    for p in files {
+        let m = parse_module(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if !skip.contains(&m.name) {
+            modules.push(m);
+        }
+    }
+    Ok(modules)
+}
+
 fn collect(path: &Path, out: &mut Vec<PathBuf>) -> Res<()> {
     let err = |e: std::io::Error| format!("{}: {e}", path.display());
     if fs::metadata(path).map_err(err)?.is_dir() {
@@ -147,23 +206,30 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) -> Res<()> {
     Ok(())
 }
 
+const USAGE: &str = "usage: kmicheck <Module.symvers> <module, directory or .list>...
+       kmicheck --save [--skip <name.ko>]... <module or directory>...";
+
 fn run() -> Res<bool> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let [symvers, dirs @ ..] = args.as_slice() else { return Err("no arguments".into()) };
-    if dirs.is_empty() {
-        return Err("usage: kmicheck <Module.symvers> <module or directory>...".into());
+    if args.first().is_some_and(|a| a == "--save") {
+        let (mut skip, mut paths, mut it) = (Vec::new(), Vec::new(), args.into_iter().skip(1));
+        while let Some(a) = it.next() {
+            if a == "--skip" { skip.push(it.next().ok_or(USAGE)?) } else { paths.push(a) }
+        }
+        let modules = load(&paths, &skip)?;
+        if modules.is_empty() {
+            return Err(USAGE.into());
+        }
+        print!("# {} modules, without: {}\n{}", modules.len(), skip.join(" "), save(&modules)?);
+        return Ok(true);
+    }
+    let [symvers, paths @ ..] = args.as_slice() else { return Err(USAGE.into()) };
+    if paths.is_empty() {
+        return Err(USAGE.into());
     }
     let text = fs::read_to_string(symvers).map_err(|e| format!("{symvers}: {e}"))?;
     let (core, built) = parse_symvers(&text)?;
-    let mut paths = Vec::new();
-    for d in dirs {
-        collect(Path::new(d), &mut paths)?;
-    }
-    paths.sort();
-    let modules = paths
-        .iter()
-        .map(|p| parse_module(p).map_err(|e| format!("{}: {e}", p.display())))
-        .collect::<Res<Vec<_>>>()?;
+    let modules = load(paths, &[])?;
     let r = check(&core, &built, &modules);
     for (title, set) in [("CRC MISMATCH", &r.mismatched), ("MISSING", &r.missing)] {
         for (sym, users) in set {
@@ -177,13 +243,14 @@ fn run() -> Res<bool> {
         "{} modules, {} imports checked: {} mismatched, {} missing, {} without version data",
         modules.len(), r.checked, r.mismatched.len(), r.missing.len(), r.unversioned.len()
     );
+    println!("{}", if r.ok() { "PASS" } else { "FAIL" });
     Ok(r.ok())
 }
 
 fn main() {
     match run() {
-        Ok(true) => println!("PASS"),
-        Ok(false) => { println!("FAIL"); process::exit(1) }
+        Ok(true) => {}
+        Ok(false) => process::exit(1),
         Err(e) => { eprintln!("kmicheck: {e}"); process::exit(2) }
     }
 }
@@ -223,6 +290,18 @@ mod tests {
         let r = check(&core, &HashMap::new(), &[module("a.ko", &[("kfree", 2), ("gone", 3)], &[])]);
         assert_eq!((r.mismatched.len(), r.missing.len()), (1, 1));
         assert!(!r.ok());
+    }
+
+    #[test]
+    fn a_saved_list_gives_the_same_answer() {
+        let set = [module("a.ko", &[("kfree", 1), ("b_fn", 7)], &[]), module("b.ko", &[("kfree", 1)], &[("b_fn", 7)])];
+        let list = [parse_list("x.list", &format!("# note\n{}", save(&set).unwrap())).unwrap()];
+        let kernel = |crc| HashMap::from([("kfree".to_string(), crc)]);
+        assert!(check(&kernel(1), &HashMap::new(), &list).ok());
+        assert_eq!(check(&kernel(2), &HashMap::new(), &list).mismatched.len(), 1);
+        assert_eq!(check(&HashMap::new(), &HashMap::new(), &list).missing.len(), 1);
+        assert!(save(&[module("a.ko", &[("kfree", 1)], &[]), module("b.ko", &[("kfree", 2)], &[])]).is_err());
+        assert!(parse_list("x.list", "import kfree").is_err());
     }
 
     #[test]
