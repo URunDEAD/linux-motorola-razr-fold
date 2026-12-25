@@ -1,6 +1,7 @@
 # Safety rules
 
 1. Use `tools/pfastboot`, never raw `fastboot`. It allows reads, reboots and RAM boots, and refuses everything else.
+   The one tool that writes storage is `tools/install-ubuntu`: `userdata` only, with every other partition write-protected.
 2. No storage writes until a stock package matching the installed build, or a verified copy of every partition that gets written, is on disk.
 3. Never relock the bootloader while anything non-stock is installed.
 4. Never erase or write bootloader, radio, calibration or identity partitions.
