@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.png" alt="Linux on the Motorola Razr Fold: a drawing of the unfolded phone with its hinge, five cameras, SM8845 processor, two battery cells and two displays"></p>
+<h1 align="center">Linux on the Motorola Razr Fold</h1>
 
 <p align="center">
   <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
@@ -22,11 +22,16 @@ A kernel that still loads the phone's own drivers, what is known about the hardw
 Motorola ships closed drivers that only load on a kernel with exactly matching symbol checksums. So this kernel starts from the
 commit the phone runs, turns on what a normal Linux system needs, and is checked against every one of those drivers before it goes near a phone.
 
-| 764 of 765 | 0 | 0 |
-|:---:|:---:|:---:|
-| stock drivers load | checksum mismatches | partitions flashed to try it |
+The check of this kernel against 764 of the phone's 765 stock driver files, as `kmicheck` prints it:
 
-The one left out is Android's Rust version of binder; this kernel has the C version built in.
+```text
+1 modules, 5638 imports checked: 0 mismatched, 0 missing, 0 without version data
+PASS
+```
+
+("1 modules" because the needs of all 764 are joined in [one list](kernel/stock-drivers.list).) The file left out is Android's Rust version of
+binder, which cannot load; this kernel has the C version built in. On the phone the kernel was first started from memory, with no partition
+flashed. It runs both stock Android and [Ubuntu Touch](https://github.com/URunDEAD/ubuntu-touch-motorola-razr-fold/blob/main/docs/evidence.md).
 
 ## The phone
 
