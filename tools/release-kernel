@@ -17,12 +17,14 @@ fi
 # main only takes merges from dev, so the tested commit is the second parent and has the same content.
 tested=$(git rev-parse --verify -q "HEAD^2") || { echo "HEAD is not a merge from dev" >&2; exit 1; }
 git diff --quiet "$tested" HEAD || { echo "the merge differs from the tested commit $tested" >&2; exit 1; }
-run=$(gh api "repos/$REPO/actions/workflows/kernel.yml/runs?branch=dev&status=success&per_page=100" \
-  --jq "[.workflow_runs[] | select(.head_sha == \"$tested\" and .head_repository.full_name == \"$REPO\")][0].id // empty")
-[ -n "$run" ] || { echo "no successful kernel build of $tested" >&2; exit 1; }
-
+runs=$(gh api "repos/$REPO/actions/workflows/kernel.yml/runs?branch=dev&status=success&per_page=100" \
+  --jq "[.workflow_runs[] | select(.head_sha == \"$tested\" and .head_repository.full_name == \"$REPO\")][].id")
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-gh run download "$run" -R "$REPO" -n "kernel-blanc-$tested" -D "$work"
+run=
+for r in $runs; do
+  if gh run download "$r" -R "$REPO" -n "kernel-blanc-$tested" -D "$work"; then run=$r; break; fi
+done
+[ -n "$run" ] || { echo "no kernel build of $tested with its files" >&2; exit 1; }
 (cd "$work" && sha256sum --strict -c SHA256SUMS)
 version=$(grep -aom1 'Linux version [0-9.]*' "$work/Image" | grep -o '[0-9.]*$')
 for f in Image Module.symvers config hci_vhci.ko "linux-$version-blanc.tar.xz"; do
