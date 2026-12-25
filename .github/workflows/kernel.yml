@@ -30,10 +30,13 @@ jobs:
         run: cargo run -q --release --locked --manifest-path tools/kmicheck/Cargo.toml -- "$RUNNER_TEMP/blanc/out-blanc/Module.symvers" kernel/stock-drivers.list | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
       - name: Collect
         run: |
+          set -o pipefail
           mkdir "$RUNNER_TEMP/result" && cd "$RUNNER_TEMP/blanc"
           cp images/Image out-blanc/Module.symvers "$RUNNER_TEMP/result/"
           cp out-blanc/.config "$RUNNER_TEMP/result/config"
           find out-blanc -name hci_vhci.ko -exec cp {} "$RUNNER_TEMP/result/" \;
+          version=$(make -s -C linux-blanc kernelversion)
+          git -C linux-blanc archive --prefix="linux-$version-blanc/" HEAD | xz -T0 > "$RUNNER_TEMP/result/linux-$version-blanc.tar.xz"
           cd "$RUNNER_TEMP/result" && sha256sum -- * | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
