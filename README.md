@@ -1,48 +1,37 @@
-<p align="center"><img src="docs/images/banner.png" alt="Linux on the Motorola Razr Fold: a drawing of the unfolded phone with its hinge, five cameras, SM8845 processor, two battery cells and two displays"></p>
+<h1 align="center">Linux for the Motorola Razr Fold</h1>
+
+<p align="center">Kernel, hardware documentation and flashing tools for running Linux on Motorola's foldable.</p>
 
 <p align="center">
-  <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
-  <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml/badge.svg" alt="Kernel build"></a>
+  <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/checks.yml/badge.svg?branch=dev" alt="Checks"></a>
+  <a href="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml"><img src="https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml/badge.svg?branch=dev" alt="Kernel"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="GPL-3.0"></a>
 </p>
 
-<p align="center"><b>The part of a Linux port that does not depend on the system you put on top.</b><br>
-A kernel that still loads the phone's own drivers, what is known about the hardware, and tools that refuse to break it.</p>
-
-<p align="center">
-  <a href="docs/device.md">Hardware</a> &nbsp;·&nbsp;
-  <a href="docs/safety.md">Safety rules</a> &nbsp;·&nbsp;
-  <a href="#build-the-kernel">Build the kernel</a> &nbsp;·&nbsp;
-  <a href="https://github.com/URunDEAD/ubuntu-touch-motorola-razr-fold">Ubuntu Touch port</a>
-</p>
-
----
-
-## The idea
-
-Motorola ships closed drivers that only load on a kernel with exactly matching symbol checksums. So this kernel starts from the
-commit the phone runs, turns on what a normal Linux system needs, and is checked against every one of those drivers before it goes near a phone.
-
-| 764 of 765 | 0 | 0 |
-|:---:|:---:|:---:|
-| stock drivers load | checksum mismatches | partitions flashed to try it |
-
-The one left out is Android's Rust version of binder; this kernel has the C version built in.
-
-## The phone
+## Contents
 
 | | |
 |---|---|
-| Model | Motorola Razr Fold, XT2651-1, codename `blanc` |
-| Processor | Qualcomm SM8845, 16 GB memory, 512 GB UFS |
-| Displays | 2484 × 2232 inside, 1080 × 2520 outside, touch and pen on both |
-| Kernel | 6.12.38 (Android 16 GKI, 4 KiB pages), slots A and B |
-| Vendor side | Android 16, kept as shipped |
+| [`kernel/`](kernel) | Halium patches and configuration for Linux 6.12.38, compatible with the stock drivers |
+| [`docs/device.md`](docs/device.md) | Hardware: displays, touch, pen, sensors, partitions |
+| [`docs/safety.md`](docs/safety.md) | Read this before connecting a phone |
+| [`tools/pfastboot`](tools/pfastboot) | `fastboot` limited to commands that cannot write to the phone |
+| [`tools/kmicheck`](tools/kmicheck) | Checks that the stock drivers load on a rebuilt kernel |
+| [`tools/lpextract`](tools/lpextract) | Extracts partitions from a `super` image |
 
-More in [docs/device.md](docs/device.md): sensors, touch and pen path, kernel options, power key and hinge devices.
+## Device
 
-## Build the kernel
+| | |
+|---|---|
+| Model | Motorola Razr Fold (XT2651-1, `blanc`) |
+| Processor | Qualcomm SM8845 |
+| Memory and storage | 16 GB, 512 GB |
+| Displays | 2484 × 2232 inside, 1080 × 2520 outside |
+| Kernel | 6.12.38, Android 16 GKI |
 
-On x86-64 Linux with about 15 GB of free space. Nothing here talks to a phone.
+## Building
+
+Needs x86-64 Linux and about 15 GB of free space.
 
 ```bash
 tools/fetch-kernel ~/blanc
@@ -56,35 +45,20 @@ tools/build-kernel ~/blanc
 cargo run --release --manifest-path tools/kmicheck/Cargo.toml -- ~/blanc/out-blanc/Module.symvers kernel/stock-drivers.list
 ```
 
-The last line must say `PASS`. The same three steps run on GitHub for every change that goes to `main`, and the result can be
-downloaded from the [kernel builds](https://github.com/URunDEAD/linux-motorola-razr-fold/actions/workflows/kernel.yml).
-
-## What is in here
-
-| | |
-|---|---|
-| [`kernel/`](kernel) | 23 patches on the stock commit, the options on top, and the list of what the stock drivers need |
-| [`tools/pfastboot`](tools/pfastboot) | `fastboot` that can only read, restart and start from memory. Everything else is refused |
-| [`tools/kmicheck`](tools/kmicheck) | Rust. Tells whether prebuilt drivers will load on a rebuilt kernel |
-| [`tools/lpextract`](tools/lpextract) | Rust. Takes partitions out of a stock `super` image |
-| [`tools/fetch-kernel`](tools/fetch-kernel), [`tools/build-kernel`](tools/build-kernel) | Pinned sources and toolchain, and the build |
-| [`tools/build-baseline-kernel`](tools/build-baseline-kernel) | Builds the stock commit unchanged, to compare against |
-
-## Ports that use this
-
-| System | State |
-|---|---|
-| [Ubuntu Touch](https://github.com/URunDEAD/ubuntu-touch-motorola-razr-fold) | Runs, work in progress |
-
-Starting another one? Add this repository as a submodule and read [docs/safety.md](docs/safety.md) first.
-
 > [!CAUTION]
-> There is no public way to repair this phone once its boot firmware is damaged. Start images from memory, never switch slots, and never
-> lock the bootloader again while something other than the stock system is installed.
+> Damaged boot firmware cannot be repaired with public tools. Start new kernels from memory, never switch slots, and never relock the
+> bootloader with a modified system installed.
+
+## Ports
+
+- [Ubuntu Touch](https://github.com/URunDEAD/ubuntu-touch-motorola-razr-fold)
 
 ## Contributing
 
-Changes go to `dev`. `main` only takes merges from `dev` that passed every check. `tools/check` runs the quick ones on your computer.
+Open pull requests against `dev`. `tools/check` runs the tests locally.
 
-The kernel patches come from the [Halium](https://halium.org) and [UBports](https://ubports.com) developers and keep their authors and licence (GPL-2.0).
-The Rust tools are GPL-3.0-or-later. An independent project, not affiliated with Motorola or Google.
+## Licence
+
+[GPL-3.0-or-later](LICENSE). The kernel patches are by the [Halium](https://halium.org) and [UBports](https://ubports.com) developers, GPL-2.0.
+
+Not affiliated with Motorola or Google.
